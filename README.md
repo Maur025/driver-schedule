@@ -1,124 +1,88 @@
 # kerno-schedule-api
 
-Kerno-schedule-api is an API Service for managing and scheduling vehicles to transport.
+API en Java/Spring Boot para la **gestión y agendamiento de transporte**: personas,
+vehículos, solicitudes de transporte, programaciones, viajes, emergencias, notificaciones
+push y reportes.
 
-## Setup
+> **Arquitectura actual**: es un **monolito distribuido** — el código está dividido en
+> módulos Maven pero compila como un solo artefacto acoplado. Existe el plan de
+> refactorizarlo hacia una arquitectura desacoplada; **está pendiente y debe hacerse a
+> futuro**. Detalles en [docs/architecture.md](docs/architecture.md#estado-actual-monolito-distribuido).
 
-1. Clone the repository:
-   ```bash
-   git clone git@github.com:KernoTec/kerno-schedule-api.git
-   ```
-2. Navigate to the project directory:
-   ```bash
-   cd kerno-schedule-api
-   ```
-3. Install dependencies:
-   ```bash
-   mvn clean install
-   ```
+## 📚 Documentación
 
-## Database Configuration
+La documentación completa está en **[`docs/`](docs/README.md)**:
 
-Before running the application, ensure that you have a PostgreSQL database set up. this project has
-a docker-compose file, to 2 DB instances needed for the application.
+| Documento | Contenido |
+|---|---|
+| [Estado actual](docs/01-overview.md) | Qué hace el proyecto, módulos, dominio, endpoints y calidad. |
+| [Tecnologías y versiones](docs/02-technologies.md) | Stack completo con versiones exactas, propósito de cada tecnología y enlaces oficiales. |
+| [Cómo levantar el proyecto](docs/03-getting-started.md) | Guía paso a paso desde cero, incluyendo troubleshooting. |
+| [Variables de entorno](docs/04-environment-variables.md) | Todas las variables: propósito, default, obligatoriedad y dónde se consumen. |
+| [Arquitectura](docs/architecture.md) | Estructura interna, flujos (auth, WebSocket, FCM, reportes) y deuda técnica. |
 
-1. Navigate to the `docker` directory:
-   ```bash
-   cd compose/database
-   ```
+## Stack resumido
 
-You will see 2 directories, [`auth`](compose/database/auth/docker-compose.yml) and [
-`app`](compose/database/app/docker-compose.yml) each
-containing a `docker-compose.yml` file.They both
-working same way, just different ports and DB names.
+Java 17 · Maven · Spring Boot 3.1.2 · Spring Modulith · PostgreSQL 12 · Liquibase ·
+OAuth2/JWT · WebSocket (STOMP) · Firebase FCM · JasperReports · springdoc-openapi
 
-2. Navigate to either `auth` or `app` directory and run:
-   ```bash
-   docker-compose up -d
-   ```
+## Quickstart
 
-Default running ports are:
+```bash
+# 1. Prerrequisitos: SDKMAN (java 17 / maven 3.9), Docker y acceso a registry.kernotec.com
+git clone git@github.com:KernoTec/kerno-schedule-api.git
+cd kerno-schedule-api
 
-- Auth DB: `5541`
-- App DB: `5540`
+# 2. Compilar
+mvn clean install
 
-Default DB credentials you will find in [.env](compose/database/auth/.env) file
-and [init-user-db.sh](compose/database/auth/init-user-db.sh)
-script.
+# 3. Levantar las 2 bases de datos (puertos 5540 y 5541)
+docker network create compose-net   # red external, solo la primera vez
+cd compose/database/app  && docker-compose up -d && cd -
+cd compose/database/auth && docker-compose up -d && cd -
 
-## Environment Variables
+# 4. Variables de entorno
+cp local.env.example local.env
+set -a && source local.env && set +a
 
-Copy the [local.env.example](local.env.example) to `local.env` and set the necessary environment
-variables for your local setup.
+# 5. Arrancar (primero auth, luego service)
+#    Opción terminal:
+mvn -pl driver-schedule-auth spring-boot:run        # :7800
+mvn -pl driver-schedule-service spring-boot:run     # :7801
+#    Opción IDE: ejecutar DriverScheduleAuthApplication y luego DriverScheduleServiceApplication
+```
 
-Here a fast overview of important variables:
+### URLs
 
-### MAIN SERVICE
+| Servicio | URL |
+|---|---|
+| Swagger UI (service) | <http://localhost:7801/driver-schedule-service/swagger-ui.html> |
+| Swagger UI (auth) | <http://localhost:7800/driver-schedule-auth/swagger-ui.html> |
+| API base | `http://localhost:7801/api/driver-schedule/...` |
+| OIDC discovery | <http://localhost:7800/.well-known/openid-configuration> |
+| WebSocket | `ws://localhost:7801/ws-driver-schedule` |
 
-| Variable Name   | Example value         | Description                           |
-|-----------------|-----------------------|---------------------------------------|
-| DB_HOST         | localhost             | Database host for the application     |
-| DB_PORT         | 5540                  | Database port for the application     |
-| DB_NAME         | driver_schedule_db    | Database name for the application     |
-| DB_USERNAME     | postgres              | Database username for the application |
-| DB_PASSWORD     | your-pass             | Database password for the application |
-| SERVER_PORT_APP | 7801                  | Application server port               |
-| APP_SERVER_URL  | http://localhost:7801 | Application server URL                |
+> Guía completa y solución de problemas: [docs/03-getting-started.md](docs/03-getting-started.md).
 
-### AUTH SERVER
+## Estructura del proyecto
 
-| Variable Name                 | Example value           | Description                          |
-|-------------------------------|-------------------------|--------------------------------------|
-| DB_HOST_AUTH                  | localhost               | Auth Database host                   |
-| DB_PORT_AUTH                  | 5541                    | Auth Database port                   |
-| DB_NAME_AUTH                  | driver_schedule_auth_db | Auth Database name                   |
-| DB_USERNAME_AUTH              | postgres                | Auth Database username               |
-| DB_PASSWORD_AUTH              | your-pass               | Auth Database password               |
-| SERVER_PORT_AUTH              | 7800                    | Auth server port                     |
-| APP_SERVER_URL_AUTH           | http://localhost:7800   | Auth server URL                      |
-| APP_CORS_ALLOWED_ORIGINS_AUTH | http://localhost:4200   | CORS allowed origins for auth server |
+```text
+kerno-schedule-api/
+├── docs/                          ← documentación completa
+├── compose/database/{app,auth}    ← 2 instancias PostgreSQL (5540 / 5541)
+├── driver-schedule-bom            ← BOM: versiones de dependencias
+├── driver-schedule-common         ← base compartida (REST/HATEOAS/WS)
+├── driver-schedule-user-api       ← cliente HTTP hacia el auth
+├── driver-schedule-socket         ← infraestructura WebSocket/STOMP
+├── driver-schedule-person         ← dominio personas
+├── driver-schedule-resource       ← dominio recursos (vehículos, ubicaciones, motivos)
+├── driver-schedule-notification   ← notificaciones push (FCM)
+├── driver-schedule-report         ← reportes PDF/Excel
+├── driver-schedule-service        ← ⭐ API principal (:7801)
+└── driver-schedule-auth           ← servidor de autenticación (:7800)
+```
 
-### OAUTH2 CONFIG
-
-| Variable Name                     | Example value   | Description                                                     |
-|-----------------------------------|-----------------|-----------------------------------------------------------------|
-| OAUTH2_JWT_SECRET                 | your-jwt-secret | JWT secret for token signing with at least 32 characters        |
-| OAUTH2_JWT_ACCESS_TOKEN_EXP       | 30              | Access token expiration time                                    |
-| OAUTH2_JWT_ACCESS_TOKEN_EXP_TYPE  | minutes         | Access token expiration time type (e.g., minutes, hours, days)  |
-| OAUTH2_JWT_REFRESH_TOKEN_EXP      | 7               | Refresh token expiration time                                   |
-| OAUTH2_JWT_REFRESH_TOKEN_EXP_TYPE | days            | Refresh token expiration time type (e.g., minutes, hours, days) |
-| OAUTH2_JWT_REFRESH_TOKEN_SECURE   | dev             | Set security values (e.g., dev, prod)                           |
-| OAUTH2_ADMIN_PASSWORD             | admin-pass      | Admin password for initial setup                                |
-
-### MICROSERVICE CONFIG
-
-| Variable Name  | Example value | Description                                                        |
-|----------------|---------------|--------------------------------------------------------------------|
-| MS_AUTH_SCHEME | http          | Auth microservice scheme (e.g., http, https)                       |
-| MS_AUTH_HOST   | localhost     | Auth microservice host (same as auth host defined)                 |
-| MS_AUTH_PORT   | 7800          | Auth microservice port (same as auth host defined or 443 in https) |
-
-### FIREBASE CONFIG
-
-| Variable Name                        | Example value                              | Description                          |
-|--------------------------------------|--------------------------------------------|--------------------------------------|
-| FIREBASE_CONNECTION_TIMEOUT          | 5000                                       | Timeout to firebase connection       |
-| FIREBASE_READ_TIMEOUT                | 10000                                      | Timeout to firebase responses        |
-| FIREBASE_TYPE                        | service_account                            | Ways to connect to firebase          |
-| FIREBASE_PROJECT_ID                  | your-project-id                            | Firebase project ID                  |
-| FIREBASE_PRIVATE_KEY_ID              | your-private-key-id                        | Firebase private key ID              |
-| FIREBASE_PRIVATE_KEY                 | your-private-key                           | Firebase private key                 |
-| FIREBASE_CLIENT_EMAIL                | your-client-email                          | Firebase client email                |
-| FIREBASE_CLIENT_ID                   | your-client-id                             | Firebase client id                   |
-| FIREBASE_AUTH_URI                    | https://accounts.google.com/o/oauth2/auth  | public oauth uri of firebase         |
-| FIREBASE_TOKEN_URI                   | https://oauth2.googleapis.com/token        | public token uri of firebase         |
-| FIREBASE_AUTH_PROVIDER_X509_CERT_URL | https://www.googleapis.com/oauth2/v1/certs | public cert provider uri of firebase |
-| FIREBASE_CLIENT_X509_CERT_URL        | https://www.googleapis.com/...             | Firebase client id                   |
-| FIREBASE_UNIVERSE                    | googleapis.com                             | Firebase universe value              |
-
-## Database Structure
-
-The database structure is the follow:
+## Estructura de base de datos
 
 ### Person Entity
 
